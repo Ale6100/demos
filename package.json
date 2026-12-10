@@ -1,0 +1,13 @@
+{
+  "name": "demos",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo-app": "node demo-app/server.mjs",
+    "skills:sync": "node scripts/sync-skills.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pulso — Tablero de Tareas</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <div>
+            <h1>Pulso</h1>
+            <p class="subtitle">Seguimiento de entregas del equipo</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="progress-summary" aria-label="Progreso del sprint">
+            <div class="progress-labels">
+              <span>Progreso</span>
+              <strong id="progress-text">0 / 0</strong>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-ghost" id="theme-toggle" aria-pressed="false">
+            <span id="theme-icon" aria-hidden="true">☾</span>
+            <span id="theme-label">Tema oscuro</span>
+          </button>
+
+          <button type="button" class="btn btn-primary" id="new-task-btn">
+            + Nueva tarea
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="toolbar" aria-label="Filtros y búsqueda">
+          <div class="filter-group" role="group" aria-label="Filtrar por estado">
+            <button type="button" class="filter-chip is-active" data-filter="all" aria-pressed="true">Todas</button>
+            <button type="button" class="filter-chip" data-filter="in_progress" aria-pressed="false">En curso</button>
+            <button type="button" class="filter-chip" data-filter="review" aria-pressed="false">Revisión</button>
+            <button type="button" class="filter-chip" data-filter="done" aria-pressed="false">Completadas</button>
+          </div>
+
+          <div class="search-field">
+            <label for="search-input" class="sr-only">Buscar tareas</label>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Buscar por título o responsable..."
+              autocomplete="off"
+            />
+          </div>
+        </section>
+
+        <section class="board-grid" id="task-grid" aria-label="Lista de tareas"></section>
+      </main>
+    </div>
+
+    <dialog id="task-dialog" aria-labelledby="dialog-title">
+      <form id="task-form" method="dialog" novalidate>
+        <div class="dialog-header">
+          <h2 id="dialog-title">Nueva tarea</h2>
+          <button type="button" class="btn-icon" id="dialog-close" aria-label="Cerrar diálogo">✕</button>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="task-title">Título</label>
+            <input id="task-title" name="title" type="text" required placeholder="Ej. Exportar resumen mensual en PDF" />
+            <p class="field-error" id="title-error" hidden>Ingresá un título descriptivo.</p>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="task-priority">Prioridad</label>
+              <select id="task-priority" name="priority">
+                <option value="Alta">Alta</option>
+                <option value="Media" selected>Media</option>
+                <option value="Baja">Baja</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="task-owner">Responsable</label>
+              <input id="task-owner" name="owner" type="text" required placeholder="Ej. Sofía M." />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="task-desc">Descripción</label>
+            <textarea id="task-desc" name="description" rows="3" placeholder="Detalle breve del alcance o criterio de aceptación..."></textarea>
+          </div>
+        </div>
+
+        <div class="dialog-footer">
+          <button type="button" class="btn btn-ghost" id="dialog-cancel">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar tarea</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
