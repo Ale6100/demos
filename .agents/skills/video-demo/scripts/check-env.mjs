@@ -68,8 +68,8 @@ function detectBrowser(playwrightInfo) {
   } else {
     for (const [channel, bin] of [
       ['chrome', 'google-chrome'],
-      ['chrome', 'chromium'],
-      ['chrome', 'chromium-browser'],
+      ['chromium', 'chromium'],
+      ['chromium', 'chromium-browser'],
       ['msedge', 'microsoft-edge'],
     ]) {
       const check = checkCommand('which', [bin]);

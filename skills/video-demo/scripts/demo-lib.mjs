@@ -36,6 +36,8 @@ const OVERLAY_INIT_SCRIPT = (initConfig) => {
   let keyHudEl = null;
   let layerEl = null;
   let touchIdleTimer = null;
+  let fileEl = null;
+  let transitionEl = null;
   let keyHudTimer = null;
 
   const CURSOR_SVGS = {
@@ -88,8 +90,9 @@ const OVERLAY_INIT_SCRIPT = (initConfig) => {
     ].join(';');
 
     shadow = host.attachShadow({ mode: 'open' });
-    shadow.innerHTML = `
-      <style>
+    // Una CSP con style-src restringido bloquea los <style> inyectados, pero no las hojas construidas.
+    const overlaySheet = new CSSStyleSheet();
+    overlaySheet.replaceSync(`
         :host {
           all: initial;
           position: fixed;
@@ -175,15 +178,16 @@ const OVERLAY_INIT_SCRIPT = (initConfig) => {
           left: 50%;
           bottom: 20px;
           transform: translate(-50%, 6px);
-          max-width: min(82vw, 620px);
-          padding: 7px 14px;
-          border-radius: 9999px;
-          background: rgba(15, 23, 42, 0.78);
+          width: max-content;
+          max-width: min(86vw, 800px);
+          padding: 0.5em 1.1em;
+          border-radius: 1.2em;
+          background: rgba(15, 23, 42, 0.86);
           border: 1px solid rgba(255, 255, 255, 0.14);
           backdrop-filter: blur(8px);
           -webkit-backdrop-filter: blur(8px);
           color: #F8FAFC;
-          font-size: 13px;
+          font-size: clamp(16px, 1.7vw, 26px);
           font-weight: 500;
           line-height: 1.35;
           letter-spacing: 0.01em;
@@ -192,9 +196,7 @@ const OVERLAY_INIT_SCRIPT = (initConfig) => {
           opacity: 0;
           transition: opacity 180ms ease, transform 180ms ease;
           pointer-events: none;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
+          text-wrap: balance;
         }
         .vd-caption.is-top {
           top: 20px;
@@ -204,6 +206,76 @@ const OVERLAY_INIT_SCRIPT = (initConfig) => {
         .vd-caption.is-visible {
           opacity: 1;
           transform: translate(-50%, 0);
+        }
+        .vd-transition {
+          position: fixed;
+          top: 0;
+          left: 0;
+          box-sizing: border-box;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 10vmin;
+          background: #0F172A;
+          color: #F8FAFC;
+          font-size: clamp(24px, 5.7vmin, 46px);
+          font-weight: 600;
+          line-height: 1.35;
+          text-align: center;
+          text-wrap: balance;
+          opacity: 0;
+          transition: opacity 280ms ease;
+        }
+        .vd-transition.is-visible {
+          opacity: 1;
+        }
+        .vd-file {
+          position: fixed;
+          top: 50%;
+          left: 50%;
+          display: flex;
+          flex-direction: column;
+          width: min(88vw, 820px);
+          max-height: 88vh;
+          border-radius: 12px;
+          overflow: hidden;
+          background: #FFFFFF;
+          box-shadow: 0 0 0 100vmax rgba(15, 23, 42, 0.45), 0 20px 60px rgba(15, 23, 42, 0.4);
+          opacity: 0;
+          transform: translate(-50%, -48%);
+          transition: opacity 220ms ease, transform 220ms ease;
+        }
+        .vd-file.is-visible {
+          opacity: 1;
+          transform: translate(-50%, -50%);
+        }
+        .vd-file-title {
+          flex: none;
+          padding: 0.7em 1.1em;
+          background: #0F172A;
+          color: #F8FAFC;
+          font-size: clamp(14px, 1.35vw, 20px);
+          font-weight: 600;
+          overflow-wrap: anywhere;
+        }
+        .vd-file-body {
+          min-height: 0;
+          overflow: hidden;
+          background: #CBD5E1;
+        }
+        .vd-file-page {
+          display: block;
+          width: 100%;
+        }
+        .vd-file-page + .vd-file-page {
+          margin-top: 10px;
+        }
+        .vd-file-info {
+          padding: 2em;
+          background: #FFFFFF;
+          color: #0F172A;
+          font-size: clamp(16px, 1.7vw, 26px);
+          text-align: center;
         }
         .vd-keyhud {
           position: fixed;
@@ -230,7 +302,9 @@ const OVERLAY_INIT_SCRIPT = (initConfig) => {
           opacity: 1;
           transform: translateY(0);
         }
-      </style>
+    `);
+    shadow.adoptedStyleSheets = [overlaySheet];
+    shadow.innerHTML = `
       <div class="vd-layer">
         <div class="vd-cursor">
           <div class="vd-cursor-inner">${CURSOR_SVGS.default}</div>
@@ -317,6 +391,22 @@ const OVERLAY_INIT_SCRIPT = (initConfig) => {
     } else {
       captionEl.classList.remove('is-visible');
     }
+  }
+
+  function getVisibleRect(target) {
+    let { left, top, right, bottom } = target.getBoundingClientRect();
+    let el = target;
+    while (el && getComputedStyle(el).position !== 'fixed') {
+      el = el.parentElement ?? el.getRootNode().host;
+      if (!el || el === document.body || el === document.documentElement) break;
+      if (getComputedStyle(el).overflow === 'visible') continue;
+      const clip = el.getBoundingClientRect();
+      left = Math.max(left, clip.left);
+      top = Math.max(top, clip.top);
+      right = Math.min(right, clip.right);
+      bottom = Math.min(bottom, clip.bottom);
+    }
+    return right > left && bottom > top ? { left, top, width: right - left, height: bottom - top } : null;
   }
 
   const observer = new MutationObserver((mutations) => {
@@ -412,21 +502,104 @@ const OVERLAY_INIT_SCRIPT = (initConfig) => {
       clearTimeout(keyHudTimer);
       keyHudTimer = setTimeout(() => keyHudEl?.classList.remove('is-visible'), durationMs);
     },
-    showHighlight(box, durationMs = 1100, padding = 6) {
+    showHighlight(target, durationMs = 1100, padding = 6) {
       ensureOverlay();
       promoteTopLayer();
       const el = document.createElement('div');
       el.className = 'vd-highlight';
-      el.style.left = `${box.x - padding}px`;
-      el.style.top = `${box.y - padding}px`;
-      el.style.width = `${box.width + padding * 2}px`;
-      el.style.height = `${box.height + padding * 2}px`;
       layerEl.appendChild(el);
+
+      const followTarget = () => {
+        if (!el.isConnected) return;
+        const rect = getVisibleRect(target);
+        el.style.display = rect ? '' : 'none';
+        if (rect) {
+          el.style.left = `${rect.left - padding}px`;
+          el.style.top = `${rect.top - padding}px`;
+          el.style.width = `${rect.width + padding * 2}px`;
+          el.style.height = `${rect.height + padding * 2}px`;
+        }
+        requestAnimationFrame(followTarget);
+      };
+      followTarget();
+
       requestAnimationFrame(() => el.classList.add('is-visible'));
       setTimeout(() => {
         el.classList.remove('is-visible');
         setTimeout(() => el.remove(), 220);
       }, durationMs);
+    },
+    setTransition(text, { instant = false } = {}) {
+      ensureOverlay();
+      promoteTopLayer();
+      if (!text) {
+        const closingEl = transitionEl;
+        transitionEl = null;
+        closingEl?.classList.remove('is-visible');
+        setTimeout(() => closingEl?.remove(), 300);
+        return;
+      }
+      transitionEl?.remove();
+      transitionEl = document.createElement('div');
+      transitionEl.className = instant ? 'vd-transition is-visible' : 'vd-transition';
+      // innerWidth incluye la barra de scroll: así el texto no se reacomoda si la página nueva no la tiene.
+      transitionEl.style.width = `${window.innerWidth}px`;
+      transitionEl.style.height = `${window.innerHeight}px`;
+      transitionEl.textContent = text;
+      layerEl.appendChild(transitionEl);
+      const shownEl = transitionEl;
+      requestAnimationFrame(() => shownEl.classList.add('is-visible'));
+    },
+    async showFile({ title, info, images }) {
+      ensureOverlay();
+      promoteTopLayer();
+      fileEl?.remove();
+      fileEl = document.createElement('div');
+      fileEl.className = 'vd-file';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'vd-file-title';
+      titleEl.textContent = title;
+      const bodyEl = document.createElement('div');
+      bodyEl.className = 'vd-file-body';
+      const trackEl = document.createElement('div');
+      trackEl.className = 'vd-file-track';
+      bodyEl.appendChild(trackEl);
+      fileEl.append(titleEl, bodyEl);
+
+      for (const base64 of images) {
+        // Se dibuja en un canvas porque una CSP con img-src restringido bloquea las imágenes data: y blob:.
+        const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes]));
+        const canvas = document.createElement('canvas');
+        canvas.className = 'vd-file-page';
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext('2d').drawImage(bitmap, 0, 0);
+        trackEl.appendChild(canvas);
+      }
+      if (images.length === 0) {
+        const infoEl = document.createElement('div');
+        infoEl.className = 'vd-file-info';
+        infoEl.textContent = info;
+        trackEl.appendChild(infoEl);
+      }
+
+      layerEl.prepend(fileEl);
+      const scrollPx = Math.max(0, trackEl.offsetHeight - bodyEl.clientHeight);
+      requestAnimationFrame(() => fileEl?.classList.add('is-visible'));
+      return scrollPx;
+    },
+    scrollFile(scrollPx, durationMs) {
+      fileEl?.querySelector('.vd-file-track').animate(
+        [{ transform: 'translateY(0)' }, { transform: `translateY(-${scrollPx}px)` }],
+        { duration: durationMs, easing: 'ease-in-out', fill: 'forwards' }
+      );
+    },
+    hideFile() {
+      const closingEl = fileEl;
+      fileEl = null;
+      closingEl?.classList.remove('is-visible');
+      setTimeout(() => closingEl?.remove(), 240);
     },
     setVisible(visible) {
       ensureOverlay();
@@ -540,9 +713,26 @@ function resolveCaptureSize(viewport, dpr) {
   };
 }
 
+function findLinuxChromium() {
+  if (process.platform !== 'linux') return [];
+  return ['chromium', 'chromium-browser'].flatMap((bin) => {
+    try {
+      const executablePath = execFileSync('which', [bin], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      return executablePath ? [{ executablePath }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 async function launchBrowser(chromium, options) {
   const explicitPath = options.executablePath || process.env.VIDEO_DEMO_BROWSER;
-  const baseLaunch = { headless: options.headless ?? true, args: options.args || [] };
+  const baseLaunch = {
+    headless: options.headless ?? true,
+    args: options.args || [],
+    // Playwright oculta las barras de scroll en modo headless; sin ellas el desplazamiento no se entiende en el video.
+    ignoreDefaultArgs: ['--hide-scrollbars'],
+  };
 
   if (explicitPath) {
     return chromium.launch({ ...baseLaunch, executablePath: explicitPath });
@@ -551,7 +741,7 @@ async function launchBrowser(chromium, options) {
     return chromium.launch({ ...baseLaunch, channel: options.channel });
   }
 
-  const attempts = [{ channel: 'chrome' }, { channel: 'msedge' }, {}];
+  const attempts = [{ channel: 'chrome' }, { channel: 'msedge' }, {}, ...findLinuxChromium()];
   let lastError;
   for (const attempt of attempts) {
     try {
@@ -627,6 +817,94 @@ function encodeFramesWithSystemFfmpeg(frames, lastFrameWallMs, stopWallMs, outpu
   );
 }
 
+async function cropToSheet(helperPage, screenshot) {
+  return helperPage.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes]));
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const isBackdrop = (x, y) => {
+      const i = (y * width + x) * 4;
+      return Math.max(Math.abs(data[i] - data[0]), Math.abs(data[i + 1] - data[1]), Math.abs(data[i + 2] - data[2])) < 16;
+    };
+    const MIN_SHEET_RATIO = 0.02;
+    const findRuns = (length, crossStart, crossEnd, isBackdropAt) => {
+      const runs = [];
+      let start = -1;
+      for (let i = 0; i <= length; i++) {
+        let sheetPixels = 0;
+        if (i < length) for (let c = crossStart; c <= crossEnd; c++) if (!isBackdropAt(i, c)) sheetPixels++;
+        const hasSheet = sheetPixels > (crossEnd - crossStart + 1) * MIN_SHEET_RATIO;
+        if (hasSheet && start === -1) start = i;
+        if (!hasSheet && start !== -1) {
+          runs.push({ start, end: i - 1, isWhole: start > 0 && i < length });
+          start = -1;
+        }
+      }
+      return runs;
+    };
+    const wholeRows = findRuns(height, 0, width - 1, (y, x) => isBackdrop(x, y)).filter((run) => run.isWhole);
+    if (wholeRows.length !== 1) return null;
+    const { start: top, end: bottom } = wholeRows[0];
+    const columns = findRuns(width, top, bottom, (x, y) => isBackdrop(x, y)).sort(
+      (a, b) => b.end - b.start - (a.end - a.start)
+    )[0];
+    if (!columns?.isWhole) return null;
+    const { start: left, end: right } = columns;
+
+    const sheet = document.createElement('canvas');
+    sheet.width = right - left + 1;
+    sheet.height = bottom - top + 1;
+    sheet.getContext('2d').drawImage(canvas, left, top, sheet.width, sheet.height, 0, 0, sheet.width, sheet.height);
+    return sheet.toDataURL('image/png').split(',')[1];
+  }, screenshot.toString('base64'));
+}
+
+async function renderPdfSheet(context, helperPage, filePath, pageNumber) {
+  const viewer = await context.newPage();
+  try {
+    await viewer.goto(`${pathToFileURL(filePath).href}#toolbar=0&navpanes=0&view=Fit&page=${pageNumber}`);
+    const deadline = Date.now() + 8000;
+    let previous = null;
+    while (Date.now() < deadline) {
+      const screenshot = await viewer.screenshot();
+      if (previous?.equals(screenshot)) {
+        const sheet = await cropToSheet(helperPage, screenshot);
+        if (sheet) return sheet;
+      }
+      previous = screenshot;
+      await sleep(120);
+    }
+    return null;
+  } catch {
+    // El Chromium de Playwright no trae visor de PDF: en vez de abrir el archivo, lo descarga.
+    return null;
+  } finally {
+    await viewer.close();
+  }
+}
+
+async function renderPdf(viewerContext, filePath, maxPages) {
+  const helperPage = await viewerContext.newPage();
+  const pageNumbers = Array.from({ length: maxPages }, (_, index) => index + 1);
+  const sheets = await Promise.all(
+    pageNumbers.map((pageNumber) => renderPdfSheet(viewerContext, helperPage, filePath, pageNumber))
+  );
+  // Si se pide una hoja que no existe, el visor muestra la última: las repetidas consecutivas marcan el final.
+  const end = sheets.findIndex((sheet, index) => !sheet || (index > 0 && sheet === sheets[index - 1]));
+  return end === -1 ? sheets : sheets.slice(0, end);
+}
+
+function formatFileSize(bytes) {
+  return bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+}
+
 function toLocator(page, target) {
   if (typeof target === 'string') return page.locator(target).first();
   if (target && typeof target.boundingBox === 'function') return target;
@@ -644,7 +922,7 @@ function toLocator(page, target) {
  * @param {'bottom'|'top'} [options.captionPosition='bottom'] Posición por defecto de los subtítulos discretos.
  * @param {number} [options.fps=30] Cuadros por segundo de captura.
  * @param {number} [options.quality=90] Calidad JPEG interna de `page.screencast` (0-100).
- * @param {boolean} [options.autoStart=true] Si inicia la grabación automáticamente al abrir la página.
+ * @param {boolean} [options.autoStart=true] Si empieza a grabar en el primer `demo.goto()`, con la página ya cargada.
  * @param {'screencast'|'context'} [options.recordMode] Fuerza `page.screencast` (default si existe) o `recordVideo` de contexto.
  * @param {string} [options.channel] Canal del navegador (`'chrome'`, `'msedge'`).
  * @param {string} [options.executablePath] Ruta al ejecutable del navegador.
@@ -721,30 +999,14 @@ export async function createDemo(options = {}) {
   let currentCaptionPosition = defaultCaptionPosition;
   const cameraState = { scale: 1, cx: 0.5, cy: 0.5 };
   const cameraKeyframes = [];
-  const maskedSelectors = new Set();
+  const warnings = [];
+  let hasShownPage = false;
+  let inTransition = false;
+  let pauseDepth = 0;
   let finished = false;
-
-  async function applyMaskedSelectors() {
-    if (maskedSelectors.size === 0) return;
-    const css = Array.from(maskedSelectors)
-      .map((sel) => `${sel} { filter: blur(8px) !important; user-select: none !important; }`)
-      .join('\n');
-    await page
-      .evaluate((styleText) => {
-        let el = document.querySelector('style[data-video-demo-mask]');
-        if (!el) {
-          el = document.createElement('style');
-          el.setAttribute('data-video-demo-mask', 'true');
-          (document.head || document.documentElement).appendChild(el);
-        }
-        el.textContent = styleText;
-      }, css)
-      .catch(() => {});
-  }
 
   page.on('load', async () => {
     try {
-      await applyMaskedSelectors();
       await page.evaluate(
         ({ x, y, caption, position, suppressed, pointerMode: pm }) => {
           if (pm !== 'touch') window.__videoDemoOverlay?.move(x, y);
@@ -791,10 +1053,23 @@ export async function createDemo(options = {}) {
     let firstFrameTs = null;
     let lastFrameTs = null;
     let lastFrameWallMs = Date.now();
+    let pausedAt = null;
+    let skippedMs = 0;
 
     onFrameCapture = {
       frames,
       getLastWallMs: () => lastFrameWallMs,
+      pause: () => {
+        pausedAt = Date.now();
+      },
+      resume: () => {
+        if (pausedAt === null) return;
+        const pausedMs = Date.now() - pausedAt;
+        pausedAt = null;
+        skippedMs += pausedMs;
+        lastFrameWallMs += pausedMs;
+        recordingStartedAt += pausedMs;
+      },
       getElapsedSec: () => {
         if (!frames.length || firstFrameTs === null || lastFrameTs === null) return 0;
         return Math.max(0, (lastFrameTs - firstFrameTs) / 1000 + (Date.now() - lastFrameWallMs) / 1000);
@@ -804,7 +1079,9 @@ export async function createDemo(options = {}) {
       size: captureSize,
       fps,
       quality,
-      onFrame: ({ data, timestamp }) => {
+      onFrame: ({ data, timestamp: capturedAt }) => {
+        if (pausedAt !== null) return;
+        const timestamp = capturedAt - skippedMs;
         if (firstFrameTs === null) firstFrameTs = timestamp;
         lastFrameTs = timestamp;
         lastFrameWallMs = Date.now();
@@ -815,10 +1092,25 @@ export async function createDemo(options = {}) {
     });
   }
 
+  function pauseCapture() {
+    pauseDepth += 1;
+    if (pauseDepth === 1) onFrameCapture?.pause();
+  }
+
+  function resumeCapture() {
+    pauseDepth -= 1;
+    if (pauseDepth === 0) onFrameCapture?.resume();
+  }
+
   function getRecordingElapsedSec() {
     if (!isRecording) return 0;
     if (onFrameCapture) return onFrameCapture.getElapsedSec();
     return recordingStartedAt ? Math.max(0, (Date.now() - recordingStartedAt) / 1000) : 0;
+  }
+
+  async function waitForFirstFrame() {
+    const deadline = Date.now() + 5000;
+    while (onFrameCapture?.frames.length === 0 && Date.now() < deadline) await sleep(20);
   }
 
   async function startRecording() {
@@ -848,10 +1140,12 @@ export async function createDemo(options = {}) {
     }
 
     isRecording = true;
+    hasShownPage = page.url() !== 'about:blank';
     recordingStartedAt = Date.now();
     if (pointerMode !== 'touch') {
       await syncOverlayPosition(cursorState.x, cursorState.y);
     }
+    await waitForFirstFrame();
   }
 
   async function stopRecording() {
@@ -871,18 +1165,18 @@ export async function createDemo(options = {}) {
     recordingStopped = true;
   }
 
-  if (useScreencast && autoStart) {
-    await startRecording();
-  }
-
   async function goto(url, gotoOpts = {}) {
+    if (isRecording && hasShownPage && !inTransition) {
+      warnings.push(`El video salta a ${url} sin que se vea cómo se llega: navegá con clics o usá demo.transition().`);
+    }
     await page.goto(url, { waitUntil: 'domcontentloaded', ...gotoOpts });
     await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
     await waitForFonts();
-    await applyMaskedSelectors();
     if (pointerMode !== 'touch') {
       await syncOverlayPosition(cursorState.x, cursorState.y);
     }
+    if (autoStart && !recordingStopped) await startRecording();
+    if (isRecording) hasShownPage = true;
   }
 
   async function resolvePoint(target) {
@@ -1136,28 +1430,106 @@ export async function createDemo(options = {}) {
   }
 
   async function highlight(target, highlightOpts = {}) {
-    const { box } = await resolvePoint(target);
-    if (!box) return;
-    await page.evaluate(
-      ({ rect, durationMs, padding }) => window.__videoDemoOverlay?.showHighlight(rect, durationMs, padding),
-      { rect: box, durationMs: highlightOpts.durationMs ?? 1100, padding: highlightOpts.padding ?? 6 }
+    const locator = toLocator(page, target);
+    if (!locator) throw new Error('Target inválido para demo.highlight(): pasá un selector o un Locator de Playwright.');
+    await resolvePoint(locator);
+    await locator.evaluate(
+      (el, { durationMs, padding }) => window.__videoDemoOverlay?.showHighlight(el, durationMs, padding),
+      { durationMs: highlightOpts.durationMs ?? 1100, padding: highlightOpts.padding ?? 6 }
     );
   }
 
-  async function mask(target) {
-    if (typeof target === 'string') {
-      maskedSelectors.add(target);
-      await applyMaskedSelectors();
-      return;
-    }
-    const locator = toLocator(page, target);
-    if (!locator) return;
-    await locator.evaluateAll((elements) => {
-      for (const el of elements) {
-        el.style.filter = 'blur(8px)';
-        el.style.userSelect = 'none';
+  async function showDownload(target, downloadOpts = {}) {
+    const maxPages = clamp(1, 10, downloadOpts.pages ?? 3);
+    const holdMs = downloadOpts.holdMs ?? 1100;
+    const downloadDir = path.join(tempDir, 'download');
+    const viewerContext = await browser.newContext({ viewport: { width: 1500, height: 2100 } });
+
+    try {
+      const [download] = await Promise.all([
+        page.waitForEvent('download', { timeout: downloadOpts.timeoutMs ?? 15000 }),
+        click(target, downloadOpts),
+      ]);
+      const fileName = download.suggestedFilename();
+      const extension = path.extname(fileName).toLowerCase();
+      const filePath = path.join(downloadDir, `archivo${extension}`);
+      await download.saveAs(filePath);
+      if (downloadOpts.saveAs) await download.saveAs(path.resolve(downloadOpts.saveAs));
+
+      const content = fs.readFileSync(filePath);
+      if (content.length === 0) throw new Error(`La descarga "${fileName}" está vacía.`);
+      const isPdf = content.subarray(0, 1024).includes('%PDF-');
+      if (extension === '.pdf' && !isPdf) throw new Error(`La descarga "${fileName}" no es un PDF válido.`);
+
+      let images = [];
+      let truncated = false;
+      if (isPdf) {
+        pauseCapture();
+        try {
+          const sheets = await renderPdf(viewerContext, filePath, maxPages + 1);
+          truncated = sheets.length > maxPages;
+          images = sheets.slice(0, maxPages);
+        } finally {
+          resumeCapture();
+        }
+        if (truncated) warnings.push(`"${fileName}" tiene más hojas que las ${maxPages} que se muestran.`);
+        if (images.length === 0) warnings.push(`No se pudo mostrar el contenido de "${fileName}".`);
       }
-    });
+      if (['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(extension)) images = [content.toString('base64')];
+
+      await zoomReset();
+      await page.evaluate(() => {
+        window.__videoDemoOverlay?.setCaptionSuppressed(true);
+        window.__videoDemoOverlay?.setVisible(false);
+      });
+      const scrollPx = await page.evaluate((file) => window.__videoDemoOverlay.showFile(file), {
+        title: downloadOpts.title ?? `Archivo descargado: ${fileName}`,
+        info: `${extension.slice(1).toUpperCase() || 'Archivo'} · ${formatFileSize(content.length)}`,
+        images,
+      });
+      await sleep(holdMs);
+      if (scrollPx > 0) {
+        const scrollMs = downloadOpts.scrollMs ?? clamp(900, 9000, Math.round(scrollPx * 4));
+        await page.evaluate(([px, ms]) => window.__videoDemoOverlay?.scrollFile(px, ms), [scrollPx, scrollMs]);
+        await sleep(scrollMs + holdMs);
+      }
+      await page.evaluate((showCursor) => {
+        window.__videoDemoOverlay?.hideFile();
+        window.__videoDemoOverlay?.setCaptionSuppressed(false);
+        window.__videoDemoOverlay?.setVisible(showCursor);
+      }, pointerMode !== 'touch');
+      await sleep(300);
+
+      return { fileName, bytes: content.length, rendered: images.length > 0, pagesShown: images.length, truncated };
+    } finally {
+      await viewerContext.close();
+      fs.rmSync(downloadDir, { recursive: true, force: true });
+    }
+  }
+
+  async function setTransitionCard(text, opts) {
+    await page.evaluate(([label, cardOpts]) => window.__videoDemoOverlay?.setTransition(label, cardOpts), [text, opts]);
+  }
+
+  async function transition(text, prepare, transitionOpts = {}) {
+    await zoomReset();
+    await clearCaption();
+    await setTransitionCard(text);
+    await sleep(transitionOpts.holdMs ?? 2200);
+    if (prepare) {
+      inTransition = true;
+      pauseCapture();
+      try {
+        await prepare();
+        await setTransitionCard(text, { instant: true });
+        await sleep(100);
+      } finally {
+        resumeCapture();
+        inTransition = false;
+      }
+    }
+    await setTransitionCard('');
+    await sleep(400);
   }
 
   async function zoomTo(target, zoomOpts = {}) {
@@ -1240,9 +1612,14 @@ export async function createDemo(options = {}) {
       }
     } finally {
       await browser.close().catch(() => {});
+      fs.rmSync(path.join(tempDir, 'frames'), { recursive: true, force: true });
       if (options.outputPath && tempDir !== path.dirname(finalPath)) {
         fs.rmSync(tempDir, { recursive: true, force: true });
       }
+    }
+
+    if (!isRecording) {
+      warnings.push('No se grabó nada: usá demo.goto() para abrir la app o llamá a demo.startRecording().');
     }
 
     let cameraPath = null;
@@ -1267,11 +1644,12 @@ export async function createDemo(options = {}) {
     }
 
     return {
-      videoPath: finalPath,
+      videoPath: isRecording ? finalPath : null,
       cameraPath,
       width: captureSize.width,
       height: captureSize.height,
       durationMs,
+      warnings,
       engine: useSystemOnFrame ? 'screencast-onframe' : useScreencast ? 'screencast' : 'recordVideo',
     };
   }
@@ -1296,7 +1674,8 @@ export async function createDemo(options = {}) {
     caption,
     clearCaption,
     highlight,
-    mask,
+    showDownload,
+    transition,
     zoomTo,
     zoomReset,
     withZoom,

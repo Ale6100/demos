@@ -166,6 +166,8 @@ function buildBaseFilterChain({ speed, fps, frame, maxWidth, sourceWidth, source
   const hasZoom = Boolean(cameraData?.keyframes?.length && scaled.width && scaled.height);
 
   if (hasZoom) {
+    // zoompan emite un cuadro por cada cuadro de entrada: si los fps difieren, cambia la duración.
+    filters.push(`fps=${fps}`);
     filters.push(
       buildZoompanFilter({
         keyframes: cameraData.keyframes,
@@ -316,20 +318,27 @@ function renderGif(inputPath, outputPath, opts) {
   );
 }
 
-function renderContactSheet(videoPath, destPath, durationSec) {
-  const tilesX = 3;
-  const tilesY = 3;
-  const totalFrames = tilesX * tilesY;
-  const safeDuration = Math.max(1, durationSec || 9);
-  const fpsSample = (totalFrames / safeDuration).toFixed(4);
-  const withTimestamp = `fps=${fpsSample},scale=426:-1,drawtext=text='%{pts\\:hms}':x=8:y=8:fontsize=16:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=4,tile=${tilesX}x${tilesY}:padding=4:color=#0f172a`;
-  const withoutTimestamp = `fps=${fpsSample},scale=426:-1,tile=${tilesX}x${tilesY}:padding=4:color=#0f172a`;
+function renderContactSheets(videoPath, destPath, tempDir) {
+  const sheetsDir = path.join(tempDir, 'sheets');
+  fs.mkdirSync(sheetsDir);
+  const frames = 'fps=1,scale=480:-1';
+  const timestamp = "drawtext=text='%{pts\\:hms}':x=8:y=8:fontsize=16:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=4";
+  const tile = 'tile=4x4:padding=4:color=#0f172a';
+  const render = (filters) =>
+    execFileSync('ffmpeg', ['-y', '-i', videoPath, '-vf', filters.join(','), path.join(sheetsDir, '%03d.png')], { stdio: 'pipe' });
 
   try {
-    execFileSync('ffmpeg', ['-y', '-i', videoPath, '-vf', withTimestamp, '-frames:v', '1', destPath], { stdio: 'pipe' });
+    render([frames, timestamp, tile]);
   } catch {
-    execFileSync('ffmpeg', ['-y', '-i', videoPath, '-vf', withoutTimestamp, '-frames:v', '1', destPath], { stdio: 'pipe' });
+    render([frames, tile]);
   }
+
+  const { dir, name } = path.parse(destPath);
+  return fs.readdirSync(sheetsDir).sort().map((sheet, index) => {
+    const sheetPath = path.join(dir, `${name}-${index + 1}.png`);
+    fs.copyFileSync(path.join(sheetsDir, sheet), sheetPath);
+    return sheetPath;
+  });
 }
 
 function resolveCameraData(inputPath, cameraFlag, noZoomFlag) {
@@ -359,7 +368,7 @@ function main() {
     options: {
       input: { type: 'string' },
       output: { type: 'string' },
-      format: { type: 'string', default: 'mp4' },
+      format: { type: 'string', default: 'both' },
       fps: { type: 'string', default: '30' },
       'max-width': { type: 'string' },
       'gif-fps': { type: 'string', default: '15' },
@@ -456,13 +465,11 @@ function main() {
       outputs.push({ format: 'gif', path: paths.gif, ...(probeVideo(paths.gif) || { bytes: fs.statSync(paths.gif).size }) });
     }
 
-    let contactSheetPath = null;
+    let contactSheets = [];
     if (values['contact-sheet']) {
-      contactSheetPath = path.resolve(values['contact-sheet']);
+      const contactSheetPath = path.resolve(values['contact-sheet']);
       fs.mkdirSync(path.dirname(contactSheetPath), { recursive: true });
-      const sheetSource = paths.mp4 || paths.gif || inputPath;
-      const sheetProbe = probeVideo(sheetSource);
-      renderContactSheet(sheetSource, contactSheetPath, sheetProbe?.durationSec || sourceProbe?.durationSec);
+      contactSheets = renderContactSheets(paths.mp4 || paths.gif || inputPath, contactSheetPath, tempDir);
     }
 
     console.log(
@@ -473,7 +480,7 @@ function main() {
           zoomApplied: Boolean(cameraData?.keyframes?.length),
           source: sourceProbe,
           outputs,
-          contactSheet: contactSheetPath,
+          contactSheets,
         },
         null,
         2

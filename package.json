@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "demo-app": "node demo-app/server.mjs",
+    "test": "node --test",
     "skills:sync": "node scripts/sync-skills.mjs"
   },
   "devDependencies": {
